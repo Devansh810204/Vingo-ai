@@ -19,44 +19,74 @@ let mobileAudioChunks = [];
 let mobileRecordingInterval = null;
 let focusedId = "local";
 
-// --- CHANGED: Default Media State to OFF ---
-let isMuted = true;      // Start Muted
-let isVideoOff = true;   // Start with Camera Off
-let originalAudioOn = false; // Start with Original Audio muted
+// --- MEDIA & AUDIO STATES ---
+let isMuted = true;            // Local mic starts muted
+let isVideoOff = true;         // Local camera starts off
+let originalAudioOn = false;   // Remote speaker's real voice starts muted
+let aiAudioOn = true;          // AI translated voice starts enabled
 
-// --- 1. SETUP & NAVIGATION ---
+// --- 1. SETUP, INTERACTIVE WARM BACKGROUND & NAVIGATION ---
 
-// Add keyboard shortcuts and initialize particles
 document.addEventListener('DOMContentLoaded', () => {
     // Keyboard shortcuts
-    document.getElementById('username').addEventListener('keypress', function (e) {
+    document.getElementById('username')?.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') goToSetup();
     });
 
-    document.getElementById('room-id').addEventListener('keypress', function (e) {
+    document.getElementById('room-id')?.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') joinRoom();
     });
 
-    // Mouse-Reactive Interactive Parallax Orbs
-    document.addEventListener('mousemove', (e) => {
-        const x = (e.clientX - window.innerWidth / 2) / 30;
-        const y = (e.clientY - window.innerHeight / 2) / 30;
-
-        const orb1 = document.getElementById('bg-orb-1');
-        const orb2 = document.getElementById('bg-orb-2');
-        const orb3 = document.getElementById('bg-orb-3');
-
-        if (orb1) orb1.style.transform = `translate(${x * 0.7}px, ${y * 0.7}px)`;
-        if (orb2) orb2.style.transform = `translate(${x * -1.2}px, ${y * -1.2}px)`;
-        if (orb3) orb3.style.transform = `translate(${x * 0.4}px, ${y * -0.4}px)`;
+    document.getElementById('chat-msg-input')?.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') sendManualChat();
     });
 
-    // Live Wallpaper Mouse Click Ripple Effects
+    initWarmInteractiveBackground();
+});
+
+function initWarmInteractiveBackground() {
+    const canvas = document.getElementById('warm-bg-canvas');
+    const cursorGlow = document.getElementById('cursor-glow');
+    const orb1 = document.getElementById('bg-orb-1');
+    const orb2 = document.getElementById('bg-orb-2');
+    const orb3 = document.getElementById('bg-orb-3');
+
+    const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, active: false };
+
+    function updatePointer(clientX, clientY) {
+        pointer.x = clientX;
+        pointer.y = clientY;
+        pointer.active = true;
+
+        if (cursorGlow) {
+            cursorGlow.style.left = `${clientX}px`;
+            cursorGlow.style.top = `${clientY}px`;
+            cursorGlow.style.opacity = '0.95';
+        }
+
+        const dx = (clientX - window.innerWidth / 2) / 28;
+        const dy = (clientY - window.innerHeight / 2) / 28;
+        if (orb1) orb1.style.transform = `translate(${dx * 0.85}px, ${dy * 0.85}px)`;
+        if (orb2) orb2.style.transform = `translate(${dx * -1.25}px, ${dy * -1.25}px)`;
+        if (orb3) orb3.style.transform = `translate(calc(-50% + ${dx * 0.5}px), calc(-50% + ${dy * -0.5}px))`;
+    }
+
+    document.addEventListener('mousemove', (e) => updatePointer(e.clientX, e.clientY));
+    document.addEventListener('touchmove', (e) => {
+        if (e.touches[0]) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    document.addEventListener('mouseleave', () => {
+        pointer.active = false;
+        if (cursorGlow) cursorGlow.style.opacity = '0.45';
+    });
+
+    // Click ripple on background
     document.addEventListener('click', (e) => {
         const tag = e.target.tagName;
         if (tag === 'INPUT' || tag === 'BUTTON' || tag === 'SELECT' || tag === 'OPTION' || tag === 'TEXTAREA' ||
-            e.target.closest('video') || e.target.closest('.control-btn') || e.target.closest('.glass-card') || 
-            e.target.closest('.settings-panel') || e.target.closest('.chat-panel')) {
+            e.target.closest('video') || e.target.closest('.video-wrapper') || e.target.closest('.control-btn') ||
+            e.target.closest('.glass-card') || e.target.closest('.settings-panel') || e.target.closest('.chat-panel') ||
+            e.target.closest('.top-bar')) {
             return;
         }
 
@@ -68,37 +98,102 @@ document.addEventListener('DOMContentLoaded', () => {
         const container = document.querySelector('.bg-orbs-container');
         if (container) {
             container.appendChild(ripple);
-            setTimeout(() => {
-                ripple.remove();
-            }, 1000);
+            setTimeout(() => ripple.remove(), 900);
         }
     });
 
-    // Initialize particles.js for the AI Theme Background
-    if (window.particlesJS) {
-        particlesJS("particles-js", {
-            "particles": {
-                "number": { "value": 60, "density": { "enable": true, "value_area": 800 } },
-                "color": { "value": "#00f3ff" },
-                "shape": { "type": "circle" },
-                "opacity": { "value": 0.4, "random": false, "anim": { "enable": true, "speed": 0.5, "opacity_min": 0.1, "sync": false } },
-                "size": { "value": 2.5, "random": true, "anim": { "enable": false, "speed": 40, "size_min": 0.1, "sync": false } },
-                "line_linked": { "enable": true, "distance": 150, "color": "#7000ff", "opacity": 0.3, "width": 1 },
-                "move": { "enable": true, "speed": 1.5, "direction": "none", "random": false, "straight": false, "out_mode": "out", "bounce": false, "attract": { "enable": false, "rotateX": 600, "rotateY": 1200 } }
-            },
-            "interactivity": {
-                "detect_on": "canvas",
-                "events": { "onhover": { "enable": true, "mode": "grab" }, "onclick": { "enable": true, "mode": "push" }, "resize": true },
-                "modes": { "grab": { "distance": 140, "line_linked": { "opacity": 0.8 } }, "push": { "particles_nb": 3 } }
-            },
-            "retina_detect": true
-        });
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let width = canvas.width = window.innerWidth;
+    let height = canvas.height = window.innerHeight;
+
+    window.addEventListener('resize', () => {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+    });
+
+    const palette = [
+        'rgba(217, 83, 38, 0.42)',
+        'rgba(245, 158, 11, 0.44)',
+        'rgba(249, 115, 22, 0.36)',
+        'rgba(232, 111, 82, 0.38)'
+    ];
+
+    const particleCount = Math.min(58, Math.max(28, Math.floor((width * height) / 26000)));
+    const particles = Array.from({ length: particleCount }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        vx: (Math.random() - 0.5) * 0.55,
+        vy: (Math.random() - 0.5) * 0.55,
+        baseRadius: 2 + Math.random() * 2.8,
+        color: palette[Math.floor(Math.random() * palette.length)]
+    }));
+
+    function animate() {
+        ctx.clearRect(0, 0, width, height);
+
+        for (let i = 0; i < particles.length; i++) {
+            const p = particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+
+            if (p.x < 0 || p.x > width) p.vx *= -1;
+            if (p.y < 0 || p.y > height) p.vy *= -1;
+
+            let radius = p.baseRadius;
+            if (pointer.active) {
+                const dx = pointer.x - p.x;
+                const dy = pointer.y - p.y;
+                const dist = Math.hypot(dx, dy);
+
+                if (dist < 170) {
+                    const strength = (170 - dist) / 170;
+                    radius += strength * 2.4;
+
+                    // Gently swirl/attract toward hovered mouse cursor
+                    p.x += dx * 0.008 * strength;
+                    p.y += dy * 0.008 * strength;
+
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(pointer.x, pointer.y);
+                    ctx.strokeStyle = `rgba(217, 83, 38, ${(0.22 * strength).toFixed(3)})`;
+                    ctx.lineWidth = 1.15;
+                    ctx.stroke();
+                }
+            }
+
+            // Connect nearby particles softly
+            for (let j = i + 1; j < particles.length; j++) {
+                const q = particles[j];
+                const distPQ = Math.hypot(p.x - q.x, p.y - q.y);
+                if (distPQ < 130) {
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(q.x, q.y);
+                    ctx.strokeStyle = `rgba(217, 83, 38, ${(0.12 * (1 - distPQ / 130)).toFixed(3)})`;
+                    ctx.lineWidth = 0.85;
+                    ctx.stroke();
+                }
+            }
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+            ctx.fillStyle = p.color;
+            ctx.fill();
+        }
+
+        requestAnimationFrame(animate);
     }
-});
+
+    requestAnimationFrame(animate);
+}
 
 function goToSetup() {
     const input = document.getElementById('username');
-    if (input.value.trim()) myUsername = input.value;
+    if (input.value.trim()) myUsername = input.value.trim();
     else return alert("Please enter a display name");
 
     document.getElementById('login-screen').classList.remove('active');
@@ -109,14 +204,60 @@ function toggleSettings() {
     document.getElementById('settings-panel').classList.toggle('hidden');
 }
 
+function copyRoomCode() {
+    if (!roomId) return;
+    navigator.clipboard?.writeText(roomId).then(() => {
+        const tag = document.getElementById('display-room-id');
+        if (!tag) return;
+        const orig = tag.innerText;
+        tag.innerText = 'Copied!';
+        setTimeout(() => { tag.innerText = orig; }, 1200);
+    }).catch(() => {});
+}
+
+function updateLangPairBadge() {
+    const badge = document.getElementById('lang-pair-badge');
+    if (!badge) return;
+    const src = myLang.split('-')[0].toUpperCase();
+    const dst = listenLang.split('-')[0].toUpperCase();
+    badge.innerText = `${src} → ${dst}`;
+}
+
+function bindVideoAspectRatio(videoEl, wrapperEl) {
+    if (!videoEl || !wrapperEl) return;
+    const syncAR = () => {
+        if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+            wrapperEl.style.setProperty('--ar', String(videoEl.videoWidth / videoEl.videoHeight));
+        }
+    };
+    videoEl.addEventListener('loadedmetadata', syncAR);
+    videoEl.addEventListener('resize', syncAR);
+}
+
+function updateWrapperMediaUI(wrapper, { camOn, micOn }) {
+    if (!wrapper) return;
+    if (typeof camOn === 'boolean') {
+        wrapper.classList.toggle('cam-off', !camOn);
+    }
+    if (typeof micOn === 'boolean') {
+        const badge = wrapper.querySelector('.mic-state-badge');
+        if (badge) {
+            badge.classList.toggle('muted', !micOn);
+            badge.title = micOn ? 'Microphone On' : 'Microphone Muted';
+            badge.innerHTML = micOn
+                ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>`
+                : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v1.7a7 7 0 0 0 12.07 4.9"/><rect width="6" height="12" x="9" y="5" rx="3"/></svg>`;
+        }
+    }
+}
+
 async function joinRoom() {
-    roomId = document.getElementById('room-id').value;
+    roomId = document.getElementById('room-id').value.trim();
     if (!roomId) return alert("Please enter a Room ID");
 
-    // Get selected languages
     myLang = document.getElementById('setup-my-lang').value;
     listenLang = document.getElementById('setup-listen-lang').value;
-    
+
     // Unlock Speech Synthesis Engine for iOS/Safari
     if (window.speechSynthesis) {
         const unlockUtterance = new SpeechSynthesisUtterance('');
@@ -126,34 +267,39 @@ async function joinRoom() {
     // Sync UI
     document.getElementById('in-call-my-lang').value = myLang;
     document.getElementById('in-call-listen-lang').value = listenLang;
+    updateLangPairBadge();
 
-    // Switch Screens
     document.getElementById('setup-screen').classList.remove('active');
     document.getElementById('call-screen').classList.add('active');
     document.getElementById('display-room-id').innerText = roomId;
-    document.querySelector('#local-wrapper .label').innerText = "You";
+
+    const localWrapper = document.getElementById('local-wrapper');
+    const localVideo = document.getElementById('local-video');
+    document.querySelector('#local-wrapper .label').innerText = `${myUsername} (You)`;
+    const avatarInitial = document.getElementById('local-avatar-initial');
+    const avatarName = document.getElementById('local-avatar-name');
+    if (avatarInitial) avatarInitial.innerText = myUsername.charAt(0).toUpperCase();
+    if (avatarName) avatarName.innerText = myUsername;
+
+    bindVideoAspectRatio(localVideo, localWrapper);
 
     try {
-        // 1. Get Media Stream (We must ask for permission first)
         localStream = await navigator.mediaDevices.getUserMedia({
             video: true,
             audio: { echoCancellation: true, noiseSuppression: true }
         });
 
-        // 2. IMMEDIATELY TURN OFF TRACKS (Default Off)
-        localStream.getAudioTracks()[0].enabled = false;
-        localStream.getVideoTracks()[0].enabled = false;
+        // Default Mic & Cam OFF on join
+        if (localStream.getAudioTracks()[0]) localStream.getAudioTracks()[0].enabled = false;
+        if (localStream.getVideoTracks()[0]) localStream.getVideoTracks()[0].enabled = false;
 
-        // 3. Update UI to show they are OFF
         updateInitialButtonState();
+        updateWrapperMediaUI(localWrapper, { camOn: false, micOn: false });
 
-        document.getElementById('local-video').srcObject = localStream;
+        localVideo.srcObject = localStream;
 
-        // 4. Initialize Logic
         initSpeechRecognition();
         socket.emit('join-room', roomId, myUsername, myLang);
-        
-        // Initial participant count
         updateParticipantCount();
 
     } catch (err) {
@@ -162,33 +308,48 @@ async function joinRoom() {
     }
 }
 
-// New Helper to set button colors correctly on load
 function updateInitialButtonState() {
     const muteBtn = document.getElementById('mute-btn');
     const videoBtn = document.getElementById('video-btn');
+    const aiAudioBtn = document.getElementById('ai-audio-btn');
+    const realAudioBtn = document.getElementById('audio-btn');
 
-    // Mute Button: Start Muted (Unmute action shown)
     if (muteBtn) {
         muteBtn.classList.remove('active');
         const label = muteBtn.querySelector('.btn-label');
         if (label) label.innerText = "Unmute";
     }
 
-    // Video Button: Start Cam Off (Cam On action shown)
     if (videoBtn) {
         videoBtn.classList.add('danger');
         videoBtn.classList.remove('active');
         const label = videoBtn.querySelector('.btn-label');
         if (label) label.innerText = "Cam Off";
     }
+
+    if (aiAudioBtn) {
+        aiAudioBtn.classList.toggle('active', aiAudioOn);
+        aiAudioBtn.classList.toggle('danger', !aiAudioOn);
+        const label = aiAudioBtn.querySelector('.btn-label');
+        if (label) label.innerText = aiAudioOn ? "AI Voice" : "AI Off";
+    }
+
+    if (realAudioBtn) {
+        realAudioBtn.classList.toggle('active', originalAudioOn);
+        realAudioBtn.classList.toggle('danger', !originalAudioOn);
+        const label = realAudioBtn.querySelector('.btn-label');
+        if (label) label.innerText = originalAudioOn ? "Real Voice" : "Real Off";
+    }
 }
 
 function updateLanguages() {
     myLang = document.getElementById('in-call-my-lang').value;
     listenLang = document.getElementById('in-call-listen-lang').value;
+    updateLangPairBadge();
 
     if (recognition) {
-        recognition.stop();
+        recognition.lang = myLang;
+        try { recognition.stop(); } catch (e) {}
     }
     toggleSettings();
 }
@@ -215,7 +376,7 @@ function initSpeechRecognition() {
         document.getElementById('local-wrapper').classList.add('speaking');
     };
 
-    recognition.onerror = (e) => {
+    recognition.onerror = () => {
         setAIStatus('', 'AI Standby');
         document.getElementById('local-wrapper').classList.remove('speaking');
     };
@@ -224,7 +385,7 @@ function initSpeechRecognition() {
         document.getElementById('local-wrapper').classList.remove('speaking');
         setAIStatus('', 'AI Standby');
         if (!isMuted) {
-            try { recognition.start(); } catch (e) { }
+            try { recognition.start(); } catch (e) {}
         }
     };
 
@@ -247,7 +408,7 @@ function initSpeechRecognition() {
         } else if (interimTranscript.trim() !== '') {
             displayLocalSubtitles(interimTranscript.trim(), false);
             const now = Date.now();
-            if (now - lastInterimEmit > 1000) { // Limit live translation to once per second to prevent API bans
+            if (now - lastInterimEmit > 1000) {
                 lastInterimEmit = now;
                 socket.emit('speak-data', { roomId, text: interimTranscript.trim(), sourceLang: myLang, username: myUsername, isFinal: false });
             }
@@ -255,11 +416,10 @@ function initSpeechRecognition() {
     };
 
     if (!isMuted) {
-        try { recognition.start(); } catch (e) { }
+        try { recognition.start(); } catch (e) {}
     }
 }
 
-// Helper to update AI Status UI
 function setAIStatus(state, text) {
     const dot = document.querySelector('.status-dot');
     const label = document.getElementById('ai-status-text');
@@ -269,12 +429,12 @@ function setAIStatus(state, text) {
     label.innerText = text;
 }
 
-// --- 3. TRANSLATION ---
+// --- 3. TRANSLATION & TEXT-TO-SPEECH ---
 
 let subtitleCounter = 0;
 
 socket.on('receive-speak-data', async (data) => {
-    // If it's our own transcribed speech from mobile, show local captions and chat, but skip TTS
+    // Self-speech from mobile Gemini transcription: display locally, skip TTS feedback
     if (data.userId === socket.id) {
         displayLocalSubtitles(data.text, true);
         return;
@@ -284,18 +444,17 @@ socket.on('receive-speak-data', async (data) => {
     const sourceCode = data.sourceLang.split('-')[0];
     const targetCode = listenLang.split('-')[0];
 
-    // Show visual indicator that someone is speaking
     const wrapper = document.getElementById(`wrapper-${data.userId}`);
     if (wrapper) wrapper.classList.add('speaking');
 
     if (sourceCode !== targetCode) {
-        if (data.isFinal !== false) setAIStatus('translating', 'AI Translating...');
+        if (data.isFinal !== false) setAIStatus('translating', 'Gemini Translating...');
         try {
-            finalText = await translateText(data.text, sourceCode, targetCode);
+            finalText = await translateText(data.text, data.sourceLang, listenLang);
         } catch (err) {
             console.error(err);
         }
-        if (data.isFinal !== false) setAIStatus('listening', 'AI Listening...');
+        if (data.isFinal !== false) setAIStatus(isMuted ? '' : 'listening', isMuted ? 'AI Standby' : 'AI Listening...');
     }
 
     if (wrapper && data.isFinal !== false) setTimeout(() => wrapper.classList.remove('speaking'), 3000);
@@ -307,13 +466,12 @@ socket.on('receive-speak-data', async (data) => {
         const container = document.querySelector('.glass-subtitle');
         if (subBox) {
             const suffix = data.isFinal === false ? ' <span style="opacity:0.6">...</span>' : '';
-            subBox.innerHTML = `<span style="color:var(--primary); font-weight:bold;">${data.username}:</span> ${finalText}${suffix}`;
+            subBox.innerHTML = `<span style="color:#fbbf24; font-weight:700;">${data.username}:</span> ${finalText}${suffix}`;
             if (container) container.classList.add('visible');
 
             if (data.isFinal !== false) {
                 appendChatMessage(data.username, finalText, false);
                 setTimeout(() => {
-                    // Only hide if a new subtitle hasn't been emitted since this timer started
                     if (subtitleCounter === currentCounter && container) {
                         container.classList.remove('visible');
                     }
@@ -322,10 +480,11 @@ socket.on('receive-speak-data', async (data) => {
         }
     }
 
-    if (finalText && data.isFinal !== false) speakText(finalText, listenLang);
+    if (aiAudioOn && finalText && data.isFinal !== false) {
+        speakText(finalText, listenLang);
+    }
 });
 
-// Helper to render user's own speech live (since WebRTC socket broadcast excludes sender)
 function displayLocalSubtitles(text, isFinal) {
     if (!subtitlesOn) return;
     const currentCounter = ++subtitleCounter;
@@ -333,7 +492,7 @@ function displayLocalSubtitles(text, isFinal) {
     const container = document.querySelector('.glass-subtitle');
     if (subBox) {
         const suffix = isFinal === false ? ' <span style="opacity:0.6">...</span>' : '';
-        subBox.innerHTML = `<span style="color:var(--primary); font-weight:bold;">You:</span> ${text}${suffix}`;
+        subBox.innerHTML = `<span style="color:#fbbf24; font-weight:700;">You:</span> ${text}${suffix}`;
         if (container) container.classList.add('visible');
 
         if (isFinal !== false) {
@@ -348,12 +507,11 @@ function displayLocalSubtitles(text, isFinal) {
 }
 
 async function translateText(text, source, target) {
-    // If the user speaks the language they are listening to, don't translate
     if (source.split('-')[0] === target.split('-')[0]) return text;
 
     return new Promise((resolve) => {
         const contextToken = Math.random().toString(36).substring(7);
-        const timeout = setTimeout(() => resolve(text), 8000); // 8-second fallback
+        const timeout = setTimeout(() => resolve(text), 9000);
 
         const listener = (data) => {
             if (data.contextToken === contextToken) {
@@ -364,22 +522,28 @@ async function translateText(text, source, target) {
         };
 
         socket.on('translation-result', listener);
-        socket.emit('request-translation', { text, sourceCode: source.split('-')[0], targetCode: target.split('-')[0], contextToken });
+        socket.emit('request-translation', { text, sourceCode: source, targetCode: target, contextToken });
     });
 }
 
 function speakText(text, lang) {
-    if (!window.speechSynthesis) return;
-    // Removed window.speechSynthesis.cancel() so sentences queue up nicely
+    if (!aiAudioOn || !window.speechSynthesis) return;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = lang;
+    const voices = window.speechSynthesis.getVoices();
+    if (voices && voices.length > 0) {
+        const prefix = lang.split('-')[0].toLowerCase();
+        const exactMatch = voices.find(v => v.lang.toLowerCase() === lang.toLowerCase());
+        const langMatch = voices.find(v => v.lang.toLowerCase().startsWith(prefix));
+        if (exactMatch || langMatch) u.voice = exactMatch || langMatch;
+    }
     window.speechSynthesis.speak(u);
 }
 
 // --- 4. WEBRTC ---
 
 socket.on('user-connected', async (data) => {
-    const pc = createPeer(data.userId, data.username);
+    const pc = createPeer(data.userId, data.username, { camOn: data.camOn, micOn: data.micOn });
     peers[data.userId] = pc;
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -387,7 +551,7 @@ socket.on('user-connected', async (data) => {
 });
 
 socket.on('offer', async (data) => {
-    const pc = createPeer(data.callerId, data.callerName);
+    const pc = createPeer(data.callerId, data.callerName, { camOn: data.camOn, micOn: data.micOn });
     peers[data.callerId] = pc;
     await pc.setRemoteDescription(data.offer);
     const answer = await pc.createAnswer();
@@ -396,28 +560,37 @@ socket.on('offer', async (data) => {
 });
 
 socket.on('answer', async (data) => {
-    if (peers[data.responderId]) await peers[data.responderId].setRemoteDescription(data.answer);
+    if (peers[data.responderId]) {
+        await peers[data.responderId].setRemoteDescription(data.answer);
+        const wrapper = document.getElementById(`wrapper-${data.responderId}`);
+        updateWrapperMediaUI(wrapper, { camOn: data.camOn, micOn: data.micOn });
+    }
 });
 
 socket.on('ice-candidate', async (data) => {
     if (peers[data.senderId]) await peers[data.senderId].addIceCandidate(data.candidate);
 });
 
+socket.on('media-state', (data) => {
+    const wrapper = document.getElementById(`wrapper-${data.userId}`);
+    updateWrapperMediaUI(wrapper, { camOn: data.camOn, micOn: data.micOn });
+});
+
 socket.on('user-disconnected', (userId) => {
     if (peers[userId]) peers[userId].close();
     delete peers[userId];
-    
+
     if (focusedId === userId) {
         focusWrapper('local');
     }
-    
+
     const el = document.getElementById(`wrapper-${userId}`);
     if (el) el.remove();
-    
+
     updateParticipantCount();
 });
 
-function createPeer(userId, username) {
+function createPeer(userId, username, initialState = { camOn: false, micOn: false }) {
     const pc = new RTCPeerConnection(STUN_CONFIG);
     localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
 
@@ -425,6 +598,7 @@ function createPeer(userId, username) {
         if (!document.getElementById(`wrapper-${userId}`)) {
             const div = document.createElement('div');
             div.className = 'video-wrapper';
+            if (!initialState.camOn) div.classList.add('cam-off');
             div.id = `wrapper-${userId}`;
             div.onclick = () => focusWrapper(userId);
 
@@ -432,18 +606,37 @@ function createPeer(userId, username) {
             vid.srcObject = event.streams[0];
             vid.autoplay = true;
             vid.playsInline = true;
-            vid.muted = !originalAudioOn; // Mute based on state
+            vid.muted = !originalAudioOn;
+            bindVideoAspectRatio(vid, div);
+
+            const camOverlay = document.createElement('div');
+            camOverlay.className = 'cam-off-overlay';
+            camOverlay.innerHTML = `
+                <div class="avatar-circle">${(username || 'U').charAt(0).toUpperCase()}</div>
+                <span class="cam-off-name">${username}</span>
+                <span class="cam-off-pill">Camera Off</span>
+            `;
+
+            const badgeBar = document.createElement('div');
+            badgeBar.className = 'video-badge-bar';
 
             const lbl = document.createElement('span');
             lbl.className = 'label';
             lbl.innerText = username;
 
+            const micBadge = document.createElement('span');
+            micBadge.className = 'mic-state-badge';
+
+            badgeBar.appendChild(lbl);
+            badgeBar.appendChild(micBadge);
+
             div.appendChild(vid);
-            div.appendChild(lbl);
-            
-            // Append to participants list sidebar
+            div.appendChild(camOverlay);
+            div.appendChild(badgeBar);
+
+            updateWrapperMediaUI(div, initialState);
+
             document.getElementById('participants-list').appendChild(div);
-            
             updateParticipantCount();
         }
     };
@@ -459,18 +652,19 @@ function createPeer(userId, username) {
 function toggleMute() {
     isMuted = !isMuted;
 
-    // Toggle Track
     if (localStream && localStream.getAudioTracks()[0]) {
         localStream.getAudioTracks()[0].enabled = !isMuted;
     }
 
-    // Toggle UI
     const btn = document.getElementById('mute-btn');
     if (btn) {
         btn.classList.toggle('active', !isMuted);
         const label = btn.querySelector('.btn-label');
         if (label) label.innerText = isMuted ? "Unmute" : "Mute";
     }
+
+    updateWrapperMediaUI(document.getElementById('local-wrapper'), { micOn: !isMuted });
+    socket.emit('media-state', { roomId, camOn: !isVideoOff, micOn: !isMuted });
 
     const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
@@ -480,14 +674,14 @@ function toggleMute() {
         } else {
             setAIStatus('', 'AI Standby');
             document.getElementById('local-wrapper').classList.remove('speaking');
-            try { recognition.stop(); } catch (e) { }
+            try { recognition.stop(); } catch (e) {}
         }
     } else {
         if (isMobile) {
             startMobileRecording();
         } else {
             setAIStatus('listening', 'AI Listening...');
-            try { recognition.start(); } catch (e) { }
+            try { recognition.start(); } catch (e) {}
         }
     }
 }
@@ -495,12 +689,10 @@ function toggleMute() {
 function toggleVideo() {
     isVideoOff = !isVideoOff;
 
-    // Toggle Track
     if (localStream && localStream.getVideoTracks()[0]) {
         localStream.getVideoTracks()[0].enabled = !isVideoOff;
     }
 
-    // Toggle UI
     const btn = document.getElementById('video-btn');
     if (btn) {
         btn.classList.toggle('danger', isVideoOff);
@@ -508,20 +700,45 @@ function toggleVideo() {
         const label = btn.querySelector('.btn-label');
         if (label) label.innerText = isVideoOff ? "Cam Off" : "Cam On";
     }
+
+    updateWrapperMediaUI(document.getElementById('local-wrapper'), { camOn: !isVideoOff });
+    socket.emit('media-state', { roomId, camOn: !isVideoOff, micOn: !isMuted });
 }
 
 function toggleSubtitles() {
     subtitlesOn = !subtitlesOn;
     document.getElementById('cc-btn').classList.toggle('active', subtitlesOn);
+    if (!subtitlesOn) {
+        document.querySelector('.glass-subtitle')?.classList.remove('visible');
+    }
+}
+
+function toggleAIAudio() {
+    aiAudioOn = !aiAudioOn;
+
+    if (!aiAudioOn && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+    }
+
+    const btn = document.getElementById('ai-audio-btn');
+    if (btn) {
+        btn.classList.toggle('active', aiAudioOn);
+        btn.classList.toggle('danger', !aiAudioOn);
+        const label = btn.querySelector('.btn-label');
+        if (label) label.innerText = aiAudioOn ? "AI Voice" : "AI Off";
+    }
 }
 
 function toggleOriginalAudio() {
     originalAudioOn = !originalAudioOn;
 
-    // Toggle all remote videos' mute state
-    const remoteVideos = document.querySelectorAll('#video-grid .video-wrapper:not(#local-wrapper) video');
+    // Toggle all remote participants' real audio (both in main stage and participants list)
+    const remoteVideos = document.querySelectorAll('#meeting-container .video-wrapper:not(#local-wrapper) video');
     remoteVideos.forEach(vid => {
         vid.muted = !originalAudioOn;
+        if (originalAudioOn) {
+            vid.play().catch(() => {});
+        }
     });
 
     const btn = document.getElementById('audio-btn');
@@ -529,11 +746,12 @@ function toggleOriginalAudio() {
         btn.classList.toggle('danger', !originalAudioOn);
         btn.classList.toggle('active', originalAudioOn);
         const label = btn.querySelector('.btn-label');
-        if (label) label.innerText = originalAudioOn ? "Orig. On" : "Orig. Off";
+        if (label) label.innerText = originalAudioOn ? "Real Voice" : "Real Off";
     }
 }
 
 function leaveCall() {
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
     location.reload();
 }
 
@@ -557,9 +775,9 @@ function sendManualChat() {
     const input = document.getElementById('chat-msg-input');
     const text = input.value.trim();
     if (!text) return;
-    
+
     appendChatMessage('You', text, true);
-    displayLocalSubtitles(text, true); // Optionally flash it on our own screen as a subtitle
+    displayLocalSubtitles(text, true);
     socket.emit('speak-data', { roomId, text, sourceLang: myLang, username: myUsername, isFinal: true });
     input.value = '';
 }
@@ -574,12 +792,7 @@ function appendChatMessage(author, text, isSelf) {
     container.scrollTop = container.scrollHeight;
 }
 
-// Allow Enter key to send chat
-document.getElementById('chat-msg-input')?.addEventListener('keypress', function(e) {
-    if (e.key === 'Enter') sendManualChat();
-});
-
-// --- 7. NEW MEETING LAYOUT & STAGE FOCUS FUNCTIONS ---
+// --- 7. MEETING LAYOUT & STAGE FOCUS FUNCTIONS ---
 
 function focusWrapper(targetId) {
     if (focusedId === targetId) return;
@@ -592,22 +805,20 @@ function focusWrapper(targetId) {
     const newFocusedWrapper = document.getElementById(targetId === 'local' ? 'local-wrapper' : `wrapper-${targetId}`);
     if (!newFocusedWrapper) return;
 
-    // Swap positions
     if (currentFocusedWrapper) {
         currentFocusedWrapper.classList.remove('focused');
         participantsList.appendChild(currentFocusedWrapper);
         const vid = currentFocusedWrapper.querySelector('video');
-        if (vid) vid.play().catch(e => {});
+        if (vid) vid.play().catch(() => {});
     }
 
     newFocusedWrapper.classList.add('focused');
     mainStage.appendChild(newFocusedWrapper);
     const vid = newFocusedWrapper.querySelector('video');
-    if (vid) vid.play().catch(e => {});
+    if (vid) vid.play().catch(() => {});
 
     focusedId = targetId;
 
-    // Close the drawer if we're on mobile
     const container = document.getElementById('participants-container');
     if (container) container.classList.remove('active');
 
@@ -615,16 +826,15 @@ function focusWrapper(targetId) {
 }
 
 function updateParticipantCount() {
-    const total = Object.keys(peers).length; // Remote counts
+    const total = Object.keys(peers).length;
     const badge = document.getElementById('participant-count');
-    if (badge) badge.innerText = total + 1; // Remote + Local
+    if (badge) badge.innerText = total + 1;
 
     const container = document.getElementById('participants-container');
     const toggleBtn = document.getElementById('toggle-participants-btn');
 
     if (container) {
         if (total === 0) {
-            // Hide on desktop if alone
             container.classList.add('alone');
             if (toggleBtn) toggleBtn.style.display = 'none';
         } else {
@@ -644,10 +854,9 @@ function toggleMobileParticipants() {
 function startMobileRecording() {
     if (!localStream) return;
 
-    // Clear existing recording states
     if (mobileRecordingInterval) clearInterval(mobileRecordingInterval);
     if (mobileRecorder && mobileRecorder.state !== 'inactive') {
-        try { mobileRecorder.stop(); } catch(e) {}
+        try { mobileRecorder.stop(); } catch (e) {}
     }
 
     mobileAudioChunks = [];
@@ -658,11 +867,10 @@ function startMobileRecording() {
     const audioStream = new MediaStream([audioTrack]);
     try {
         mobileRecorder = new MediaRecorder(audioStream, { mimeType: 'audio/webm' });
-    } catch(e) {
+    } catch (e) {
         try {
-            // Fallback for Safari/iOS
             mobileRecorder = new MediaRecorder(audioStream);
-        } catch(err) {
+        } catch (err) {
             console.error("MediaRecorder not supported on this device:", err);
             return;
         }
@@ -678,7 +886,7 @@ function startMobileRecording() {
         const audioBlob = new Blob(mobileAudioChunks, { type: mobileRecorder.mimeType || 'audio/webm' });
         mobileAudioChunks = [];
 
-        if (audioBlob.size < 1200) return; // Skip short noise blobs
+        if (audioBlob.size < 1200) return;
 
         const reader = new FileReader();
         reader.readAsDataURL(audioBlob);
@@ -697,17 +905,16 @@ function startMobileRecording() {
 
     try {
         mobileRecorder.start();
-    } catch(e) {
+    } catch (e) {
         console.error("Error starting mobile recording:", e);
     }
 
-    // Capture voice block segments every 4 seconds
     mobileRecordingInterval = setInterval(() => {
         if (mobileRecorder && mobileRecorder.state === 'recording') {
             try {
                 mobileRecorder.stop();
                 mobileRecorder.start();
-            } catch(e) {
+            } catch (e) {
                 console.error("Error cycling mobile recording:", e);
             }
         }
@@ -721,7 +928,7 @@ function stopMobileRecording() {
     }
 
     if (mobileRecorder && mobileRecorder.state !== 'inactive') {
-        try { mobileRecorder.stop(); } catch(e) {}
+        try { mobileRecorder.stop(); } catch (e) {}
     }
 
     setAIStatus('', 'AI Standby');
