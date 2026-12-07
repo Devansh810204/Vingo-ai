@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Vingo AI - Real-Time Multilingual Meetings</title>
-    <link rel="stylesheet" href="style.css?v=9.0">
+    <link rel="stylesheet" href="style.css?v=11.0">
     <script src="/socket.io/socket.io.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
     <link rel="icon" href="data:,">
@@ -120,29 +120,21 @@
                 </div>
             </div>
 
-            <!-- LANGUAGE SELECTION -->
+            <!-- LANGUAGE SELECTION (English & Hindi) -->
             <div class="lang-pair-grid">
                 <div class="lang-group">
                     <label for="setup-my-lang">I Speak</label>
                     <select id="setup-my-lang">
-                        <option value="en-US">English (US)</option>
-                        <option value="hi-IN">Hindi (India)</option>
-                        <option value="es-ES">Spanish (Spain)</option>
-                        <option value="fr-FR">French (France)</option>
-                        <option value="ja-JP">Japanese (Japan)</option>
-                        <option value="de-DE">German (Germany)</option>
+                        <option value="en-US">English</option>
+                        <option value="hi-IN">Hindi (हिन्दी)</option>
                     </select>
                 </div>
 
                 <div class="lang-group">
                     <label for="setup-listen-lang">I Want to Hear</label>
                     <select id="setup-listen-lang">
-                        <option value="en-US">English (US)</option>
-                        <option value="hi-IN">Hindi (India)</option>
-                        <option value="es-ES">Spanish (Spain)</option>
-                        <option value="fr-FR">French (France)</option>
-                        <option value="ja-JP">Japanese (Japan)</option>
-                        <option value="de-DE">German (Germany)</option>
+                        <option value="en-US">English</option>
+                        <option value="hi-IN">Hindi (हिन्दी)</option>
                     </select>
                 </div>
             </div>
@@ -187,7 +179,7 @@
     <!-- 3. CALL / MEETING SCREEN -->
     <div id="call-screen" class="screen">
 
-        <!-- Top Meeting Bar -->
+        <!-- Top Meeting Bar (Clean, Device-Adaptive, Zero Overflow) -->
         <header class="top-bar">
             <div class="top-bar-left">
                 <div class="app-mini-brand">
@@ -195,28 +187,23 @@
                     <span>Vingo AI</span>
                 </div>
                 <button class="room-tag" onclick="copyInviteLink()" title="Click to copy Meeting Link">
-                    <span>Room: <strong id="display-room-id">...</strong></span>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <span class="room-tag-text">Room: <strong id="display-room-id">...</strong></span>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
                     </svg>
                 </button>
                 <span id="host-badge" class="host-role-badge hidden">HOST</span>
             </div>
 
-            <div id="ai-status" class="ai-status">
-                <span class="status-dot"></span>
-                <span id="ai-status-text">AI Ready</span>
-                <span id="lang-pair-badge" class="lang-pair-badge">EN → EN</span>
-            </div>
-
             <div class="top-bar-actions">
+                <button type="button" id="lang-pair-badge" class="lang-pair-badge" onclick="toggleSettings()" title="Change Spoken / Listening Language">EN → EN</button>
                 <button id="toggle-participants-btn" class="participants-toggle-btn" onclick="toggleMobileParticipants()">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
                     </svg>
-                    <span>Guests (<span id="participant-count">1</span>)</span>
+                    <span class="guests-label-text">Guests (<span id="participant-count">1</span>)</span>
                 </button>
-                <!-- ONE Unified Settings Button (Languages, Invite Link, Permissions, Host Controls) -->
+                <!-- ONE Unified Settings Button (Always visible on every device) -->
                 <button id="settings-btn" class="settings-btn" onclick="toggleSettings()" title="Meeting Settings, Languages & Host Security">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
@@ -246,26 +233,18 @@
                     </div>
                 </div>
 
-                <!-- Languages -->
+                <!-- Languages (English & Hindi) -->
                 <div class="settings-section">
                     <div class="settings-section-title">Translation Languages</div>
                     <label for="in-call-my-lang">I Speak</label>
                     <select id="in-call-my-lang" onchange="updateLanguages(false)">
-                        <option value="en-US">English (US)</option>
-                        <option value="hi-IN">Hindi (India)</option>
-                        <option value="es-ES">Spanish (Spain)</option>
-                        <option value="fr-FR">French (France)</option>
-                        <option value="ja-JP">Japanese (Japan)</option>
-                        <option value="de-DE">German (Germany)</option>
+                        <option value="en-US">English</option>
+                        <option value="hi-IN">Hindi (हिन्दी)</option>
                     </select>
                     <label for="in-call-listen-lang">I Want to Hear</label>
                     <select id="in-call-listen-lang" onchange="updateLanguages(false)">
-                        <option value="en-US">English (US)</option>
-                        <option value="hi-IN">Hindi (India)</option>
-                        <option value="es-ES">Spanish (Spain)</option>
-                        <option value="fr-FR">French (France)</option>
-                        <option value="ja-JP">Japanese (Japan)</option>
-                        <option value="de-DE">German (Germany)</option>
+                        <option value="en-US">English</option>
+                        <option value="hi-IN">Hindi (हिन्दी)</option>
                     </select>
                 </div>
 
@@ -298,6 +277,15 @@
                     <div class="host-bulk-actions">
                         <button type="button" class="mini-action-btn danger" onclick="hostMuteAll()">Mute Everyone</button>
                         <button type="button" class="mini-action-btn danger" onclick="hostCamOffAll()">All Cameras Off</button>
+                    </div>
+
+                    <div class="settings-sub-title">Meeting Recording (Host Only)</div>
+                    <div class="host-recording-box">
+                        <div class="host-bulk-actions">
+                            <button type="button" class="mini-action-btn" onclick="selectRecordingFolder()">Choose Folder</button>
+                            <button type="button" id="settings-record-btn" class="mini-action-btn primary" onclick="toggleHostRecording()">Start Recording</button>
+                        </div>
+                        <div id="recording-folder-status" class="perm-status-note">No folder selected (will prompt or download automatically).</div>
                     </div>
 
                     <div id="settings-pending-wrap" class="hidden">
@@ -337,6 +325,14 @@
                             </svg>
                         </span>
                     </div>
+                    <button type="button" class="fullscreen-toggle-btn" id="local-fs-btn" onclick="event.stopPropagation(); toggleVideoFullscreen('local')" title="Toggle Fullscreen">
+                        <svg class="fs-enter-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>
+                        </svg>
+                        <svg class="fs-exit-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>
+                        </svg>
+                    </button>
                 </div>
             </div>
 
@@ -476,7 +472,22 @@
                 <span class="btn-label">Real Off</span>
             </button>
 
-            <!-- 8. End Call -->
+            <!-- 8. Host-Only HD Meeting Record -->
+            <button onclick="toggleHostRecording()" id="record-btn" class="control-btn host-only-control hidden" title="Record Meeting (Host Only)">
+                <span class="icon-wrapper">
+                    <svg class="icon-svg rec-idle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9"/>
+                        <circle cx="12" cy="12" r="4" fill="currentColor"/>
+                    </svg>
+                    <svg class="icon-svg rec-active-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9"/>
+                        <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/>
+                    </svg>
+                </span>
+                <span class="btn-label" id="record-btn-label">Record</span>
+            </button>
+
+            <!-- 9. End Call -->
             <button onclick="leaveCall()" class="control-btn danger solid" title="End Call & Leave Room">
                 <span class="icon-wrapper">
                     <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -488,7 +499,7 @@
         </div>
     </div>
 
-    <script src="script.js?v=9.0"></script>
+    <script src="script.js?v=11.0"></script>
 </body>
 
 </html>

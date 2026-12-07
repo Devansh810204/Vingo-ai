@@ -1,78 +1,119 @@
-# Vingo AI - Real-Time Multilingual Meeting Platform
+# Vingo AI — Real-Time English ↔ Hindi Multilingual Meeting Platform
 
-Vingo AI is a real-time web-based video conferencing platform designed to break language barriers in global communication. Combining WebRTC peer-to-peer media streaming with state-of-the-art Large Language Models (LLMs), Vingo AI delivers live speech-to-text transcription, translation, and text-to-speech synthesis directly during active video calls.
+**Live Deployment:** [https://vingo-ai.onrender.com](https://vingo-ai.onrender.com)
+
+Vingo AI is a real-time web video conferencing platform built for seamless **English ↔ Hindi** communication. Combining WebRTC peer-to-peer media streaming, screen sharing, Host security controls, and low-latency AI translation, Vingo AI delivers live translated captions and synthesized speech in each participant's chosen language directly inside the meeting room.
 
 ---
 
-## 🎥 Key Features
+## ✨ Available Features
 
-- 🎥 **Real-time Video Calling** - Peer-to-peer WebRTC video and audio channels.
-- 🗣️ **Multilingual Live Subtitles** - Live translation overlays for speakers of different languages.
-- 🔊 **Translated Text-to-Speech** - Direct target-language voice synthesis for incoming foreign speech.
-- 💬 **Live Chat & History** - Scrollable chat sidebar showing original and translated messages.
-- 👥 **Adaptive Focus Layout** - Main Stage featured screen with a vertical participants sidebar (desktop) or togglable slide-up bottom drawer (mobile).
-- 🖱️ **Interactive Wallpaper** - Mouse-following parallax gradients and expanding tactile ripple effects on cursor clicks.
+- **Real-Time English ↔ Hindi Translation & Voice Synthesis**
+  - Each participant independently selects **I Speak** (`English` or `Hindi`) and **I Want to Hear** (`English` or `Hindi`).
+  - Live captions display on screen and update the scrollable **Live Transcript & Chat** drawer (`#chat-panel`), while **SpeechSynthesis** speaks the translation aloud in Devanagari Hindi or conversational English.
+- **Dual Independent Audio Controls**
+  - **AI Voice (`AI Voice` / `AI Off`):** Mute or unmute the synthesized AI translated voice without affecting video or captions.
+  - **Real Voice (`Real Voice` / `Real Off`):** Mute or unmute the remote speaker's original WebRTC microphone audio.
+- **Screen Sharing (`Present`)**
+  - Present your screen over WebRTC (`getDisplayMedia`), automatically focusing the presenter on the Main Stage with crisp aspect-preserved (`object-fit: contain`) rendering.
+- **Fullscreen Video & Presentation Mode**
+  - Available via the bottom-right fullscreen button on any open camera feed or active screen share.
+  - Hides the participants sidebar during fullscreen and automatically hides all UI controls after `2.4s` of mouse/touch inactivity, revealing them again on cursor movement.
+- **Host vs. Join Lobby, 10-Character Room Codes & Shareable Links**
+  - **Host a Meeting:** Generates a random 10-character alphanumeric Room Code and shareable `?room=<code>` invite link with one-click copy controls.
+  - **Join a Meeting:** Supports entering a room code manually or opening an invite link directly, with optional (non-compulsory) pre-join Microphone, Camera, and device access controls.
+- **Host Security & Participant Moderation (Unified `Settings` Panel)**
+  - **Access Control:** Choose between **Anyone with the link** or **Only allowed members (Ask Host)** with live Allow / Deny approval notifications.
+  - **Audio & Camera Moderation:** Mute everyone or any individual participant, turn off everyone's or any individual participant's camera, and configure **Who can mute the Host** (`Only Host` vs. `Anyone`).
+  - **Remove Participant:** Host can remove any participant from the meeting; any removed participant must request and receive explicit Host approval to rejoin, even when room access is set to **Anyone with the link**.
+- **Host-Only 1080p HD Live Meeting Recording**
+  - Host can record the meeting in `1920×1080` (`30fps`, `5 Mbps` video + `192 kbps` mixed WebRTC audio) compositing the Main Stage, side participants, live translated subtitles, and room `REC` overlay.
+  - Saves directly to the Host's chosen folder via the **File System Access API** (`Choose Folder`), with automatic browser download fallback.
+- **Light Warm Interactive Studio UI & Auto Device Detection**
+  - Light warm cream/apricot/terracotta glassmorphism with mouse-hover spotlight, interactive particle canvas, parallax orbs, click ripples, and a transparent camera-hugging stage.
+  - Automatically detects Android phones, iPhones, tablets/iPads, MacBooks, and laptops to adapt top-bar navigation, unified Settings sheets, mobile controls, and speech capture pipelines.
 
 ---
 
 ## 🛠️ Technology Stack
 
-### Backend
-- **Node.js & Express:** Serves static frontend client files and handles API route management.
-- **Socket.io:** Powers real-time WebRTC signaling and data event routing between peers.
+### Backend & Signaling
+- **Node.js & Express (`express`):** Serves static frontend assets and manages application runtime.
+- **Socket.io (`socket.io`):** Powers real-time WebRTC signaling (`offer`, `answer`, `ice-candidate`), room security & moderation events, `media-state` sync, and parallel per-listener translation fan-out.
+- **Dotenv (`dotenv`):** Loads environment configuration (`GEMINI_API_KEY`, `PORT`, optional model overrides).
 
-### AI Engine (Large Language Model)
-- **Google Gen AI Node SDK (`@google/genai`):** Backed by the **`gemini-2.5-pro`** model to perform:
-  - *Audio transcription (STT):* Processing binary mobile audio chunks.
-  - *Contextual translation (L2L):* High-accuracy translations between supported languages.
+### AI & Real-Time Translation Engine
+- **Google Gen AI Node SDK (`@google/genai`):**
+  - Low-latency translation models prioritized for real-time English ↔ Hindi: `gemini-4-hydrogen` (`thinkingLevel: MINIMAL`), `gemini-3.5-flash-lite`, `gemini-2.5-flash` (`thinkingBudget: 0`), and `gemini-4-carbon`.
+  - **Single-Pass Mobile Audio Pipeline:** Transcribes and translates mobile audio chunks (`request-audio-transcription`) in a single structured JSON Gemini call when listeners require the opposite language.
+- **Sub-200ms Fallback & LRU Cache:** Bounded in-memory LRU translation cache (`1,500` entries) and automatic Google Translate (`translate.googleapis.com`) fallback for instant live interim captions and uninterrupted translation.
 
-### Frontend
-- **WebRTC (`RTCPeerConnection`):** Handles camera/microphone hardware feeds and peer stream handshakes.
-- **Web Speech API (`SpeechRecognition`):** Performs local real-time speech-to-text dictation on desktop Chrome.
-- **SpeechSynthesis API:** Plays back synthesized speech in the listener's target language.
-- **MediaRecorder API:** Captures microphone streams in binary blocks on mobile devices.
-- **CSS3 Variables & Grid/Flexbox:** Renders a modern glassmorphic theme with responsive mobile dimensions.
+### Frontend & Media APIs
+- **WebRTC (`RTCPeerConnection`, `getUserMedia`, `getDisplayMedia`):** Peer-to-peer video, audio, screen sharing, and `sendrecv` transceiver handling for listen/view-only participants.
+- **Web Speech API (`SpeechRecognition`) & `SpeechSynthesis`:** Continuous desktop speech dictation and native English/Hindi voice playback with voice preloading.
+- **MediaRecorder API & Web Audio API (`AudioContext`, `AnalyserNode`):** Pause-detection Voice Activity Detection (VAD) on mobile devices (`520ms` post-speech silence flush) and multi-stream audio mixing for Host recordings.
+- **HTML5 Canvas (`captureStream`) & File System Access API (`showDirectoryPicker`):** 1080p live meeting composite recording and direct save-to-folder output, plus interactive background particle rendering.
+- **CSS3 (`container-type: size`, Flexbox/Grid, Media Queries):** Aspect-ratio-hugging video stage, fullscreen auto-hide transitions, and responsive layouts across mobile, tablet, and desktop.
 
 ---
 
 ## 📐 System Architecture
 
-Below is the operational flow diagram for Vingo AI:
-
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Alice as Alice (Desktop Client)
-    actor Bob as Bob (Android Client)
-    participant Srv as Node.js Server
-    participant Gem as Google Gemini 2.5 Pro
+    actor Host as Host (Desktop / Laptop)
+    actor Guest as Guest (Android / Mobile)
+    participant Srv as Node.js & Socket.io Server
+    participant AI as Gemini 4 / Fast Translation Engine
 
-    Note over Alice, Bob: 1. WEBRTC MEDIA CONNECT
-    Alice->>Srv: Join Room
-    Bob->>Srv: Join Room
-    Alice->>Srv: Offer SDP
-    Bob->>Srv: Answer SDP
-    Note over Alice, Bob: Peer-to-Peer Media Established
+    Note over Host, Guest: 1. HOST SECURITY & WEBRTC CONNECT
+    Host->>Srv: join-room (mode: host, 10-char code, accessMode)
+    Guest->>Srv: join-room (roomId, clientId, myLang: hi-IN, listenLang: en-US)
+    alt Approval Required or Removed Earlier
+        Srv-->>Host: join-request (Allow / Deny)
+        Host->>Srv: host-respond-join (allow: true)
+    end
+    Srv-->>Host: user-connected
+    Host->>Srv: Offer SDP / ICE
+    Guest->>Srv: Answer SDP / ICE
+    Note over Host, Guest: Peer-to-Peer Video, Audio & Screen Share Established
 
-    Note over Bob, Gem: 2. MOBILE GEMINI TRANSCRIPTION PIPELINE
-    Bob->>Bob: MediaRecorder captures 4s audio chunk
-    Bob->>Srv: request-audio-transcription (base64 audio)
-    Srv->>Gem: Generate content (Audio file + Transcribe prompt)
-    Gem-->>Srv: Return transcribed text
-    Srv-->>Alice: receive-speak-data (transcribed text)
-    Srv-->>Bob: receive-speak-data (transcribed text)
+    Note over Guest, AI: 2. MOBILE VAD AUDIO -> SINGLE-PASS TRANSLATION
+    Guest->>Guest: MediaRecorder + AnalyserNode detects 520ms speech pause
+    Guest->>Srv: request-audio-transcription (base64 audio, hi-IN)
+    Srv->>AI: Single-pass transcribe (Hindi) + translate (English)
+    AI-->>Srv: JSON { transcript, translation }
+    Srv-->>Guest: receive-speak-data (Hindi transcript)
+    Srv-->>Host: receive-speak-data (English translation)
+    Host->>Host: Render English Subtitles + Speak via SpeechSynthesis
 
-    Note over Alice, Gem: 3. RECEIVER TRANSLATION & TTS PLAYBACK
-    Alice->>Srv: request-translation (text, targetLang)
-    Srv->>Gem: Generate content (Translate prompt)
-    Gem-->>Srv: Return translated text
-    Srv-->>Alice: translation-result (translated text)
-    Alice->>Alice: Display Subtitles & Play SpeechSynthesis
+    Note over Host, AI: 3. DESKTOP SPEECH -> PER-LISTENER FAN-OUT
+    Host->>Srv: speak-data (English text, isFinal)
+    Srv->>AI: Translate once per unique room listenLang
+    AI-->>Srv: Hindi translation (Devanagari)
+    Srv-->>Guest: receive-speak-data (Hindi text)
+    Guest->>Guest: Render Hindi Subtitles + Speak via SpeechSynthesis (hi-IN)
 ```
 
 ---
 
-## 🚀 Installation & Local Run
+## 📁 Project Structure
+
+```text
+Vingo-ai/
+├── public/
+│   ├── index.html       # Lobby (Host/Join), Unified Settings, Stage, Fullscreen & Dock
+│   ├── style.css        # Light Warm UI, responsive Android/Tablet/Desktop & fullscreen styles
+│   └── script.js        # Device detection, WebRTC, VAD mobile pipeline, fullscreen & 1080p recorder
+├── server.js            # Express + Socket.io server, Host security & English <-> Hindi translation
+├── package.json         # Dependencies, scripts & metadata
+└── README.md            # Project documentation
+```
+
+---
+
+## 🚀 Local Setup & Deployment
 
 1. **Clone the repository:**
    ```bash
@@ -85,8 +126,8 @@ sequenceDiagram
    npm install
    ```
 
-3. **Configure Environment Variables:**
-   Create a `.env` file in the root directory and add your Google Gemini API Key:
+3. **Configure environment variables:**
+   Create a `.env` file in the root directory:
    ```env
    GEMINI_API_KEY=your_gemini_api_key_here
    PORT=3000
@@ -96,23 +137,11 @@ sequenceDiagram
    ```bash
    npm start
    ```
-   Or run in development mode with hot-reloading:
+   Or with hot-reloading in development:
    ```bash
    npm run dev
    ```
 
-5. **Access the application:**
-   Open your browser and navigate to:
-   - Local: `http://localhost:3000`
-   - Network (for other devices): `http://<YOUR_LOCAL_IP>:3000`
-   *(Note: HTTPS is required for microphone/camera permissions when testing across separate network devices.)*
-
----
-
-## 📱 Mobile Compatibility & Hardware Conflict Solutions
-
-To bypass mobile browser limits where WebRTC microphone capture locks out client-side Web Speech SpeechRecognition, Vingo AI leverages:
-- **Audio Recorders:** Capturing raw local audio slices (4 seconds) via `MediaRecorder`.
-- **Backend Speech-to-Text:** Submitting the raw audio data to the backend for transcription through the multimodal `gemini-2.5-pro` API.
-- **Feedback Loop Protection:** Filtering out incoming speak-data matching the sender's client socket ID to block self-earpiece feedback.
-- **Mobile Responsive Controls:** Automatically resizing layouts and hiding button text labels on screens `<= 480px` to fit controls on a single row.
+5. **Open in browser:**
+   - Deployed: [https://vingo-ai.onrender.com](https://vingo-ai.onrender.com)
+   - Local: `http://localhost:3000` *(HTTPS is required for camera/mic access across separate LAN devices.)*

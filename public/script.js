@@ -46,9 +46,80 @@ let isVideoOff = true;
 let originalAudioOn = false;
 let aiAudioOn = true;
 
-// --- 1. INITIALIZATION, INVITE LINKS & INTERACTIVE BACKGROUND ---
+// --- 1. INITIALIZATION, DEVICE DETECTION, INVITE LINKS & BACKGROUND ---
+
+let deviceProfile = {
+    os: 'unknown',
+    deviceClass: 'desktop', // 'mobile' | 'tablet' | 'desktop'
+    isMobileOrTablet: false,
+    supportsScreenShare: true
+};
+
+function detectDeviceProfile() {
+    const ua = navigator.userAgent || '';
+    const touchPoints = navigator.maxTouchPoints || 0;
+    const width = window.innerWidth || 1024;
+
+    const isAndroid = /Android/i.test(ua);
+    const isIPhone = /iPhone|iPod/i.test(ua);
+    const isIPad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1);
+    const isMac = /Macintosh/i.test(ua) && touchPoints <= 1;
+    const isWindows = /Windows/i.test(ua);
+
+    let os = 'linux';
+    if (isAndroid) os = 'android';
+    else if (isIPhone || isIPad) os = 'ios';
+    else if (isMac) os = 'macos';
+    else if (isWindows) os = 'windows';
+
+    let deviceClass = 'desktop';
+    if (isIPhone || (isAndroid && (/Mobile/i.test(ua) || width < 640))) {
+        deviceClass = 'mobile';
+    } else if (isIPad || (isAndroid && !/Mobile/i.test(ua)) || (touchPoints > 1 && width <= 1024)) {
+        deviceClass = 'tablet';
+    } else if (width <= 600) {
+        deviceClass = 'mobile';
+    }
+
+    const supportsScreenShare = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)
+        && deviceClass === 'desktop';
+
+    deviceProfile = {
+        os,
+        deviceClass,
+        isMobileOrTablet: deviceClass === 'mobile' || deviceClass === 'tablet',
+        supportsScreenShare
+    };
+
+    const body = document.body;
+    if (body) {
+        body.classList.remove(
+            'device-mobile', 'device-tablet', 'device-desktop',
+            'platform-android', 'platform-ios', 'platform-macos', 'platform-windows', 'platform-linux',
+            'no-screen-share'
+        );
+        body.classList.add(`device-${deviceClass}`, `platform-${os}`);
+        if (!supportsScreenShare) body.classList.add('no-screen-share');
+    }
+}
+
+function isMobileDevice() {
+    return deviceProfile.isMobileOrTablet;
+}
 
 document.addEventListener('DOMContentLoaded', () => {
+    detectDeviceProfile();
+    window.addEventListener('resize', detectDeviceProfile);
+    window.addEventListener('orientationchange', detectDeviceProfile);
+
+    // Preload TTS voices so English & Hindi playback starts with zero delay
+    if (window.speechSynthesis) {
+        window.speechSynthesis.getVoices();
+        window.speechSynthesis.onvoiceschanged = () => {
+            window.speechSynthesis.getVoices();
+        };
+    }
+
     document.getElementById('username')?.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') goToSetup();
     });
@@ -476,6 +547,7 @@ async function joinRoom() {
 
     socket.emit('join-room', {
         roomId,
+        clientId: getClientId(),
         username: myUsername,
         myLang,
         listenLang,
@@ -487,8 +559,26 @@ async function joinRoom() {
     });
 }
 
-socket.on('join-pending', () => {
-    document.getElementById('waiting-approval-card')?.classList.remove('hidden');
+function getClientId() {
+    let cid = localStorage.getItem('vingo_client_id');
+    if (!cid) {
+        cid = 'vg_' + Math.random().toString(36).slice(2, 11) + Date.now().toString(36);
+        try { localStorage.setItem('vingo_client_id', cid); } catch (e) {}
+    }
+    return cid;
+}
+
+socket.on('join-pending', (data) => {
+    const card = document.getElementById('waiting-approval-card');
+    if (card) {
+        const msgEl = card.querySelector('p');
+        if (msgEl) {
+            msgEl.innerText = data?.wasRemoved
+                ? 'You were removed earlier by the host. Waiting for host permission to rejoin...'
+                : 'The host has received your request to join this protected room.';
+        }
+        card.classList.remove('hidden');
+    }
     const btn = document.getElementById('setup-submit-btn');
     if (btn) btn.disabled = true;
 });
@@ -539,8 +629,7 @@ socket.on('join-approved', (data) => {
     // Start speech pipeline if unmuted on join
     initSpeechRecognition();
     if (!isMuted) {
-        const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-        if (isMobile) startMobileRecording();
+        if (isMobileDevice()) startMobileRecording();
         else {
             try { recognition?.start(); } catch (e) {}
         }
@@ -586,9 +675,12 @@ function syncHostUIControls() {
     const hostBadge = document.getElementById('host-badge');
     const hostSection = document.getElementById('host-controls-section');
     const guestHostMute = document.getElementById('guest-host-mute-section');
+    const recordBtn = document.getElementById('record-btn');
 
+    if (document.body) document.body.classList.toggle('is-host', isHost);
     if (hostBadge) hostBadge.classList.toggle('hidden', !isHost);
     if (hostSection) hostSection.classList.toggle('hidden', !isHost);
+    if (recordBtn) recordBtn.classList.toggle('hidden', !isHost);
 
     const accessSelect = document.getElementById('in-call-access-mode');
     const muteRuleSelect = document.getElementById('in-call-mute-host-rule');
@@ -632,11 +724,15 @@ function renderPendingRequests() {
     if (alertDot) alertDot.classList.toggle('hidden', items.length === 0);
 
     items.forEach((req) => {
+        const reqLabel = req.wasRemoved
+            ? `<strong>${escapeHtml(req.username)}</strong> (removed earlier) wants to rejoin`
+            : `<strong>${escapeHtml(req.username)}</strong> wants to join this meeting`;
+
         if (banner) {
             const card = document.createElement('div');
             card.className = 'join-request-card';
             card.innerHTML = `
-                <div><strong>${escapeHtml(req.username)}</strong> wants to join this meeting</div>
+                <div>${reqLabel}</div>
                 <div class="req-actions">
                     <button type="button" class="mini-action-btn primary" onclick="hostRespondJoin('${req.requestId}', true)">Allow</button>
                     <button type="button" class="mini-action-btn danger" onclick="hostRespondJoin('${req.requestId}', false)">Deny</button>
@@ -649,7 +745,7 @@ function renderPendingRequests() {
             const row = document.createElement('div');
             row.className = 'settings-participant-row';
             row.innerHTML = `
-                <span>${escapeHtml(req.username)}</span>
+                <span>${escapeHtml(req.username)}${req.wasRemoved ? ' (removed)' : ''}</span>
                 <div class="settings-participant-actions">
                     <button type="button" class="mini-action-btn primary" onclick="hostRespondJoin('${req.requestId}', true)">Allow</button>
                     <button type="button" class="mini-action-btn danger" onclick="hostRespondJoin('${req.requestId}', false)">Deny</button>
@@ -679,6 +775,7 @@ function renderSettingsParticipantLists() {
             <div class="settings-participant-actions">
                 <button type="button" class="mini-action-btn danger" onclick="hostMuteParticipant('${p.userId}')">Mute</button>
                 <button type="button" class="mini-action-btn danger" onclick="hostCamOffParticipant('${p.userId}')">Cam Off</button>
+                <button type="button" class="mini-action-btn danger" onclick="hostRemoveParticipant('${p.userId}')">Remove</button>
             </div>
         `;
         listEl.appendChild(row);
@@ -703,6 +800,12 @@ function hostCamOffAll() {
 
 function hostCamOffParticipant(targetId) {
     socket.emit('moderate-cam-off', { roomId, targetId });
+}
+
+function hostRemoveParticipant(targetId) {
+    if (!isHost) return;
+    socket.emit('moderate-remove', { roomId, targetId });
+    showToast('Participant removed from meeting');
 }
 
 function guestMuteHost() {
@@ -751,18 +854,61 @@ socket.on('moderation-blocked', ({ message }) => {
     showToast(message || 'Action restricted by Host');
 });
 
+socket.on('kicked-from-room', ({ byUsername }) => {
+    exitVideoFullscreen();
+    if (isMeetingRecording) stopHostRecording(false);
+    if (isScreenSharing) stopScreenShare();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+
+    stopMobileRecording(true);
+    try { recognition?.stop(); } catch (e) {}
+
+    Object.values(peers).forEach(pc => {
+        try { pc.close(); } catch (e) {}
+    });
+    Object.keys(peers).forEach(id => {
+        delete peers[id];
+        document.getElementById(`wrapper-${id}`)?.remove();
+    });
+
+    focusedId = 'local';
+    const mainStage = document.getElementById('main-stage');
+    const localWrapper = document.getElementById('local-wrapper');
+    if (mainStage && localWrapper && localWrapper.parentElement !== mainStage) {
+        localWrapper.classList.add('focused');
+        mainStage.appendChild(localWrapper);
+    }
+
+    isHost = false;
+    isMuted = true;
+    isVideoOff = true;
+    if (localStream) {
+        localStream.getTracks().forEach(t => { t.enabled = false; });
+    }
+
+    document.getElementById('settings-panel')?.classList.add('hidden');
+    document.getElementById('chat-panel')?.classList.add('hidden');
+    document.getElementById('call-screen')?.classList.remove('active');
+    document.getElementById('setup-screen')?.classList.add('active');
+
+    selectSetupMode('join');
+    const roomInput = document.getElementById('room-id');
+    if (roomInput && roomId) roomInput.value = roomId;
+
+    showToast(`You were removed from the meeting by ${byUsername || 'the Host'}. Rejoining requires Host approval.`);
+});
+
 // --- 5. SPEECH RECOGNITION & MOBILE GEMINI PIPELINE ---
 
 function initSpeechRecognition() {
-    const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-    if (isMobile) {
-        console.log('Mobile device detected: using fast Gemini audio streaming.');
+    if (isMobileDevice()) {
+        console.log('Mobile/tablet device detected: using VAD-segmented Gemini audio pipeline.');
         return;
     }
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-        console.warn('Web Speech API unavailable; desktop speech dictation disabled.');
+        console.warn('Web Speech API unavailable; falling back to VAD audio pipeline.');
         return;
     }
 
@@ -772,20 +918,23 @@ function initSpeechRecognition() {
     recognition.interimResults = true;
 
     recognition.onstart = () => {
-        setAIStatus('listening', 'AI Listening...');
         document.getElementById('local-wrapper')?.classList.add('speaking');
     };
 
-    recognition.onerror = () => {
-        setAIStatus('', 'AI Standby');
-        document.getElementById('local-wrapper')?.classList.remove('speaking');
+    recognition.onerror = (e) => {
+        if (e?.error !== 'no-speech') {
+            document.getElementById('local-wrapper')?.classList.remove('speaking');
+        }
     };
 
     recognition.onend = () => {
         document.getElementById('local-wrapper')?.classList.remove('speaking');
-        setAIStatus('', 'AI Standby');
         if (!isMuted) {
-            try { recognition.start(); } catch (e) {}
+            setTimeout(() => {
+                if (!isMuted && recognition) {
+                    try { recognition.start(); } catch (e) {}
+                }
+            }, 80);
         }
     };
 
@@ -814,7 +963,7 @@ function initSpeechRecognition() {
         } else if (interimTranscript.trim() !== '') {
             displayLocalSubtitles(interimTranscript.trim(), false);
             const now = Date.now();
-            if (now - lastInterimEmit > 750) {
+            if (now - lastInterimEmit > 450) {
                 lastInterimEmit = now;
                 socket.emit('speak-data', {
                     roomId,
@@ -828,12 +977,8 @@ function initSpeechRecognition() {
     };
 }
 
-function setAIStatus(state, text) {
-    const dot = document.querySelector('.status-dot');
-    const label = document.getElementById('ai-status-text');
-    if (!dot || !label) return;
-    dot.className = 'status-dot ' + state;
-    label.innerText = text;
+function setAIStatus() {
+    // AI Standby indicator intentionally removed from top bar for cleaner UI
 }
 
 // --- 6. REAL-TIME TRANSLATION & TEXT-TO-SPEECH ---
@@ -1151,17 +1296,37 @@ function createPeer(userId, username, initialState = { camOn: false, micOn: fals
             badgeBar.appendChild(lbl);
             badgeBar.appendChild(micBadge);
 
+            const fsBtn = document.createElement('button');
+            fsBtn.type = 'button';
+            fsBtn.className = 'fullscreen-toggle-btn';
+            fsBtn.title = 'Toggle Fullscreen';
+            fsBtn.onclick = (e) => {
+                e.stopPropagation();
+                toggleVideoFullscreen(userId);
+            };
+            fsBtn.innerHTML = `
+                <svg class="fs-enter-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>
+                </svg>
+                <svg class="fs-exit-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>
+                </svg>
+            `;
+
             div.appendChild(vid);
             div.appendChild(camOverlay);
             div.appendChild(badgeBar);
+            div.appendChild(fsBtn);
 
             updateWrapperMediaUI(div, initialState);
 
             document.getElementById('participants-list').appendChild(div);
             updateParticipantCount();
+            if (isMeetingRecording) syncRecordingAudioSources();
         } else {
             const vid = div.querySelector('video');
             if (vid && event.streams[0]) vid.srcObject = event.streams[0];
+            if (isMeetingRecording) syncRecordingAudioSources();
         }
     };
 
@@ -1230,18 +1395,16 @@ async function toggleMute() {
     updateWrapperMediaUI(document.getElementById('local-wrapper'), { micOn: !isMuted });
     socket.emit('media-state', { roomId, camOn: !isVideoOff, micOn: !isMuted, screenSharing: isScreenSharing });
 
-    const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    const useMobilePipeline = isMobileDevice() || !recognition;
     if (isMuted) {
-        if (isMobile) stopMobileRecording();
+        if (useMobilePipeline) stopMobileRecording();
         else {
-            setAIStatus('', 'AI Standby');
             document.getElementById('local-wrapper')?.classList.remove('speaking');
             try { recognition?.stop(); } catch (e) {}
         }
     } else {
-        if (isMobile) startMobileRecording();
+        if (useMobilePipeline) startMobileRecording();
         else {
-            setAIStatus('listening', 'AI Listening...');
             try { recognition?.start(); } catch (e) {}
         }
     }
@@ -1504,7 +1667,7 @@ function toggleMobileParticipants() {
     document.getElementById('participants-container')?.classList.toggle('active');
 }
 
-// --- 11. FAST SILENCE-GATED GEMINI MOBILE RECORDING PIPELINE ---
+// --- 11. PAUSE-DETECTION (VAD) MOBILE GEMINI AUDIO PIPELINE ---
 
 function startMobileRecording() {
     if (!localStream) return;
@@ -1517,29 +1680,6 @@ function startMobileRecording() {
 
     const audioStream = new MediaStream([audioTrack]);
 
-    // RMS energy meter to skip silent chunks instead of wasting API time
-    try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-            mobileAudioCtx = new AudioCtx();
-            const source = mobileAudioCtx.createMediaStreamSource(audioStream);
-            const analyser = mobileAudioCtx.createAnalyser();
-            analyser.fftSize = 256;
-            source.connect(analyser);
-            const buf = new Uint8Array(analyser.frequencyBinCount);
-            mobilePeakLevel = 0;
-            mobileMeterTimer = setInterval(() => {
-                analyser.getByteTimeDomainData(buf);
-                let maxDev = 0;
-                for (let i = 0; i < buf.length; i++) {
-                    const dev = Math.abs(buf[i] - 128);
-                    if (dev > maxDev) maxDev = dev;
-                }
-                if (maxDev > mobilePeakLevel) mobilePeakLevel = maxDev;
-            }, 80);
-        }
-    } catch (e) {}
-
     try {
         mobileRecorder = new MediaRecorder(audioStream, { mimeType: 'audio/webm' });
     } catch (e) {
@@ -1551,46 +1691,94 @@ function startMobileRecording() {
         }
     }
 
+    let chunkStartTime = Date.now();
+    let speechDetected = false;
+    let lastSpeechAt = 0;
+
     mobileRecorder.ondataavailable = (e) => {
         if (e.data.size > 0) mobileAudioChunks.push(e.data);
     };
 
     mobileRecorder.onstop = () => {
+        const hadSpeech = speechDetected;
         const peak = mobilePeakLevel;
         mobilePeakLevel = 0;
+        speechDetected = false;
+        chunkStartTime = Date.now();
+        lastSpeechAt = 0;
 
         const audioBlob = new Blob(mobileAudioChunks, { type: mobileRecorder.mimeType || 'audio/webm' });
         mobileAudioChunks = [];
 
-        // Skip short noise or pure silence chunks
-        if (audioBlob.size < 1000 || (mobileAudioCtx && peak < 4)) return;
+        if (hadSpeech && audioBlob.size >= 900 && (!mobileAudioCtx || peak >= 4)) {
+            const reader = new FileReader();
+            reader.readAsDataURL(audioBlob);
+            reader.onloadend = () => {
+                const base64Data = reader.result.split(',')[1];
+                socket.emit('request-audio-transcription', {
+                    base64Audio: base64Data,
+                    mimeType: mobileRecorder.mimeType || 'audio/webm',
+                    sourceLang: myLang
+                });
+            };
+        }
 
-        const reader = new FileReader();
-        reader.readAsDataURL(audioBlob);
-        reader.onloadend = () => {
-            const base64Data = reader.result.split(',')[1];
-            socket.emit('request-audio-transcription', {
-                base64Audio: base64Data,
-                mimeType: mobileRecorder.mimeType || 'audio/webm',
-                sourceLang: myLang
-            });
-        };
+        // Immediately start next recording window if mic is still unmuted
+        if (!isMuted && mobileRecorder && mobileRecorder.state === 'inactive') {
+            try { mobileRecorder.start(); } catch (e) {}
+        }
     };
 
-    setAIStatus('listening', 'AI Mobile Listening...');
-    document.getElementById('local-wrapper')?.classList.add('speaking');
+    // Voice Activity Detection (VAD): flush complete sentences right after a 520ms pause
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+            mobileAudioCtx = new AudioCtx();
+            const source = mobileAudioCtx.createMediaStreamSource(audioStream);
+            const analyser = mobileAudioCtx.createAnalyser();
+            analyser.fftSize = 256;
+            source.connect(analyser);
+            const buf = new Uint8Array(analyser.frequencyBinCount);
+            mobilePeakLevel = 0;
 
-    try { mobileRecorder.start(); } catch (e) {}
+            mobileMeterTimer = setInterval(() => {
+                if (!mobileRecorder || mobileRecorder.state !== 'recording') return;
 
-    // 2.2-second chunks for responsive near-real-time translation
-    mobileRecordingInterval = setInterval(() => {
-        if (mobileRecorder && mobileRecorder.state === 'recording') {
-            try {
-                mobileRecorder.stop();
-                mobileRecorder.start();
-            } catch (e) {}
+                analyser.getByteTimeDomainData(buf);
+                let maxDev = 0;
+                for (let i = 0; i < buf.length; i++) {
+                    const dev = Math.abs(buf[i] - 128);
+                    if (dev > maxDev) maxDev = dev;
+                }
+
+                const now = Date.now();
+                if (maxDev >= 5) {
+                    speechDetected = true;
+                    lastSpeechAt = now;
+                    if (maxDev > mobilePeakLevel) mobilePeakLevel = maxDev;
+                }
+
+                const elapsed = now - chunkStartTime;
+                const silenceAfterSpeech = speechDetected ? (now - lastSpeechAt) : 0;
+
+                if ((speechDetected && elapsed >= 850 && silenceAfterSpeech >= 520) ||
+                    (speechDetected && elapsed >= 4800) ||
+                    (!speechDetected && elapsed >= 3000)) {
+                    try { mobileRecorder.stop(); } catch (e) {}
+                }
+            }, 60);
+        } else {
+            mobileRecordingInterval = setInterval(() => {
+                if (mobileRecorder && mobileRecorder.state === 'recording') {
+                    speechDetected = true;
+                    try { mobileRecorder.stop(); } catch (e) {}
+                }
+            }, 2200);
         }
-    }, 2200);
+    } catch (e) {}
+
+    document.getElementById('local-wrapper')?.classList.add('speaking');
+    try { mobileRecorder.start(); } catch (e) {}
 }
 
 function stopMobileRecording(updateStatus = true) {
@@ -1602,16 +1790,15 @@ function stopMobileRecording(updateStatus = true) {
         clearInterval(mobileMeterTimer);
         mobileMeterTimer = null;
     }
+    if (mobileRecorder && mobileRecorder.state !== 'inactive') {
+        try { mobileRecorder.stop(); } catch (e) {}
+    }
     if (mobileAudioCtx) {
         try { mobileAudioCtx.close(); } catch (e) {}
         mobileAudioCtx = null;
     }
-    if (mobileRecorder && mobileRecorder.state !== 'inactive') {
-        try { mobileRecorder.stop(); } catch (e) {}
-    }
 
     if (updateStatus) {
-        setAIStatus('', 'AI Standby');
         document.getElementById('local-wrapper')?.classList.remove('speaking');
     }
 }
@@ -1623,4 +1810,485 @@ function escapeHtml(str) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+}
+
+// --- 12. FULLSCREEN VIDEO / PRESENTATION MODE WITH AUTO-HIDING CONTROLS ---
+
+let isVideoFullscreen = false;
+let fsIdleTimer = null;
+
+function toggleVideoFullscreen(targetId = focusedId) {
+    const wrapper = document.getElementById(targetId === 'local' ? 'local-wrapper' : `wrapper-${targetId}`);
+    if (!wrapper) return;
+
+    // If clicking fullscreen on a different focused target while not already fullscreen, focus it first
+    if (!isVideoFullscreen) {
+        if (wrapper.classList.contains('cam-off') && !wrapper.classList.contains('screen-sharing')) {
+            showToast('Open camera or share screen to view in fullscreen');
+            return;
+        }
+        focusWrapper(targetId);
+        enterVideoFullscreen();
+    } else if (focusedId !== targetId) {
+        focusWrapper(targetId);
+        revealFullscreenControls();
+    } else {
+        exitVideoFullscreen();
+    }
+}
+
+function enterVideoFullscreen() {
+    isVideoFullscreen = true;
+    document.body.classList.add('video-fullscreen', 'fs-controls-visible');
+
+    const callScreen = document.getElementById('call-screen');
+    const req = callScreen?.requestFullscreen || callScreen?.webkitRequestFullscreen;
+    if (req) {
+        try {
+            Promise.resolve(req.call(callScreen)).catch(() => {});
+        } catch (e) {}
+    }
+
+    scheduleFullscreenIdleHide();
+}
+
+function exitVideoFullscreen() {
+    isVideoFullscreen = false;
+    clearTimeout(fsIdleTimer);
+    document.body.classList.remove('video-fullscreen', 'fs-controls-visible');
+
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl) {
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exitFn) {
+            try { Promise.resolve(exitFn.call(document)).catch(() => {}); } catch (e) {}
+        }
+    }
+}
+
+function revealFullscreenControls() {
+    if (!isVideoFullscreen) return;
+    document.body.classList.add('fs-controls-visible');
+    scheduleFullscreenIdleHide();
+}
+
+function scheduleFullscreenIdleHide() {
+    clearTimeout(fsIdleTimer);
+    if (!isVideoFullscreen) return;
+
+    fsIdleTimer = setTimeout(() => {
+        if (!isVideoFullscreen) return;
+        // Keep controls visible if mouse is hovering controls/settings/chat or a panel is open
+        const hoveringControls = document.querySelector('.controls-bar:hover, .top-bar:hover, .fullscreen-toggle-btn:hover');
+        const settingsOpen = !document.getElementById('settings-panel')?.classList.contains('hidden');
+        const chatOpenPanel = !document.getElementById('chat-panel')?.classList.contains('hidden');
+        if (hoveringControls || settingsOpen || chatOpenPanel) {
+            scheduleFullscreenIdleHide();
+            return;
+        }
+        document.body.classList.remove('fs-controls-visible');
+    }, 2400);
+}
+
+['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach((evt) => {
+    document.addEventListener(evt, () => {
+        if (isVideoFullscreen) revealFullscreenControls();
+    }, { passive: true });
+});
+
+document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && isVideoFullscreen) {
+        isVideoFullscreen = false;
+        clearTimeout(fsIdleTimer);
+        document.body.classList.remove('video-fullscreen', 'fs-controls-visible');
+    }
+});
+
+document.addEventListener('webkitfullscreenchange', () => {
+    if (!document.webkitFullscreenElement && isVideoFullscreen) {
+        isVideoFullscreen = false;
+        clearTimeout(fsIdleTimer);
+        document.body.classList.remove('video-fullscreen', 'fs-controls-visible');
+    }
+});
+
+// --- 13. HOST-ONLY HD LIVE COMPOSITE MEETING RECORDING ---
+
+let isMeetingRecording = false;
+let recordingDirHandle = null;
+let meetingRecorder = null;
+let meetingRecChunks = [];
+let recCanvas = null;
+let recAnimFrame = null;
+let recAudioCtx = null;
+let recAudioDest = null;
+const recConnectedTracks = new Set();
+let recStartTime = 0;
+let recTimerInterval = null;
+
+async function selectRecordingFolder() {
+    if (!isHost) {
+        showToast('Only the Host can record the meeting');
+        return false;
+    }
+    if (!window.showDirectoryPicker) {
+        showToast('Direct folder selection is supported in Chrome/Edge desktop; downloads will be used here.');
+        return false;
+    }
+    try {
+        recordingDirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        const status = document.getElementById('recording-folder-status');
+        if (status) status.innerText = `Saving recordings to folder: ${recordingDirHandle.name}`;
+        showToast(`Recording folder set: ${recordingDirHandle.name}`);
+        return true;
+    } catch (err) {
+        return false;
+    }
+}
+
+async function toggleHostRecording() {
+    if (!isHost) {
+        showToast('Only the Host can record this meeting');
+        return;
+    }
+
+    if (isMeetingRecording) {
+        stopHostRecording(true);
+        return;
+    }
+
+    // Prompt Host to choose their destination folder synchronously inside click gesture
+    if (!recordingDirHandle && window.showDirectoryPicker) {
+        await selectRecordingFolder();
+    }
+
+    startHostRecording();
+}
+
+function syncRecordingAudioSources() {
+    if (!recAudioCtx || !recAudioDest) return;
+
+    const addAudioStream = (stream) => {
+        if (!stream) return;
+        stream.getAudioTracks().forEach((track) => {
+            if (recConnectedTracks.has(track.id)) return;
+            recConnectedTracks.add(track.id);
+            try {
+                const src = recAudioCtx.createMediaStreamSource(new MediaStream([track]));
+                src.connect(recAudioDest);
+            } catch (e) {}
+        });
+    };
+
+    addAudioStream(localStream);
+    document.querySelectorAll('#meeting-container video').forEach((vid) => {
+        if (vid.srcObject) addAudioStream(vid.srcObject);
+    });
+}
+
+function startHostRecording() {
+    recCanvas = document.createElement('canvas');
+    recCanvas.width = 1920;
+    recCanvas.height = 1080;
+    const ctx = recCanvas.getContext('2d');
+    if (!ctx) {
+        showToast('Canvas recording unavailable');
+        return;
+    }
+
+    recStartTime = Date.now();
+    isMeetingRecording = true;
+    meetingRecChunks = [];
+    recConnectedTracks.clear();
+
+    // Mix local + all remote WebRTC audio tracks
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+            recAudioCtx = new AudioCtx();
+            recAudioDest = recAudioCtx.createMediaStreamDestination();
+            syncRecordingAudioSources();
+        }
+    } catch (e) {}
+
+    const canvasStream = recCanvas.captureStream(30);
+    const combinedTracks = [...canvasStream.getVideoTracks()];
+    if (recAudioDest) {
+        combinedTracks.push(...recAudioDest.stream.getAudioTracks());
+    }
+    const combinedStream = new MediaStream(combinedTracks);
+
+    const mimeCandidates = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm'
+    ];
+    const chosenMime = mimeCandidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+
+    try {
+        meetingRecorder = new MediaRecorder(combinedStream, {
+            ...(chosenMime ? { mimeType: chosenMime } : {}),
+            videoBitsPerSecond: 5000000,
+            audioBitsPerSecond: 192000
+        });
+    } catch (e) {
+        meetingRecorder = new MediaRecorder(combinedStream);
+    }
+
+    meetingRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) meetingRecChunks.push(e.data);
+    };
+
+    meetingRecorder.onstop = async () => {
+        const blob = new Blob(meetingRecChunks, { type: meetingRecorder.mimeType || 'video/webm' });
+        meetingRecChunks = [];
+        await saveRecordingBlob(blob);
+    };
+
+    // 30 FPS HD live meeting composite loop
+    const renderLoop = () => {
+        if (!isMeetingRecording) return;
+        renderMeetingCompositeFrame(ctx, recCanvas.width, recCanvas.height);
+        recAnimFrame = requestAnimationFrame(renderLoop);
+    };
+    renderLoop();
+
+    meetingRecorder.start(1000);
+    updateRecordingUI(true);
+    recTimerInterval = setInterval(() => {
+        syncRecordingAudioSources();
+        updateRecordingTimerUI();
+    }, 1000);
+
+    showToast('HD Meeting Recording started');
+}
+
+function stopHostRecording(saveOutput = true) {
+    isMeetingRecording = false;
+    if (recAnimFrame) cancelAnimationFrame(recAnimFrame);
+    if (recTimerInterval) clearInterval(recTimerInterval);
+    updateRecordingUI(false);
+
+    if (meetingRecorder && meetingRecorder.state !== 'inactive') {
+        if (!saveOutput) {
+            meetingRecorder.onstop = null;
+        }
+        try { meetingRecorder.stop(); } catch (e) {}
+    }
+
+    if (recAudioCtx) {
+        try { recAudioCtx.close(); } catch (e) {}
+        recAudioCtx = null;
+        recAudioDest = null;
+    }
+    recConnectedTracks.clear();
+}
+
+async function saveRecordingBlob(blob) {
+    if (!blob || blob.size === 0) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const filename = `Vingo-Meeting-${roomId || 'Room'}-${stamp}.webm`;
+
+    if (recordingDirHandle) {
+        try {
+            const fileHandle = await recordingDirHandle.getFileHandle(filename, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            showToast(`Saved HD recording to "${recordingDirHandle.name}/${filename}"`);
+            return;
+        } catch (err) {
+            console.warn('Folder write failed, falling back to download:', err);
+        }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast(`Downloaded HD recording: ${filename}`);
+}
+
+function updateRecordingUI(active) {
+    const btn = document.getElementById('record-btn');
+    const label = document.getElementById('record-btn-label');
+    const settingsBtn = document.getElementById('settings-record-btn');
+
+    if (btn) btn.classList.toggle('recording', active);
+    if (label) label.innerText = active ? '00:00' : 'Record';
+    if (settingsBtn) {
+        settingsBtn.innerText = active ? 'Stop Recording' : 'Start Recording';
+        settingsBtn.classList.toggle('danger', active);
+        settingsBtn.classList.toggle('primary', !active);
+    }
+}
+
+function updateRecordingTimerUI() {
+    if (!isMeetingRecording) return;
+    const sec = Math.floor((Date.now() - recStartTime) / 1000);
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    const label = document.getElementById('record-btn-label');
+    if (label) label.innerText = `${mm}:${ss}`;
+}
+
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+}
+
+function drawParticipantTileOnCanvas(ctx, wrapper, x, y, w, h) {
+    const vid = wrapper?.querySelector('video');
+    const nameText = wrapper?.querySelector('.label')?.innerText || 'Participant';
+    const isCamOff = wrapper?.classList.contains('cam-off') && !wrapper?.classList.contains('screen-sharing');
+    const isScreen = wrapper?.classList.contains('screen-sharing');
+    const isSpeaking = wrapper?.classList.contains('speaking');
+
+    ctx.save();
+    drawRoundedRectPath(ctx, x, y, w, h, 26);
+    ctx.clip();
+
+    if (!isCamOff && vid && vid.readyState >= 2 && vid.videoWidth > 0) {
+        ctx.fillStyle = '#18110d';
+        ctx.fillRect(x, y, w, h);
+
+        const vw = vid.videoWidth;
+        const vh = vid.videoHeight;
+        const scale = isScreen
+            ? Math.min(w / vw, h / vh)
+            : Math.max(w / vw, h / vh);
+        const dw = vw * scale;
+        const dh = vh * scale;
+        ctx.drawImage(vid, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    } else {
+        const cardGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+        cardGrad.addColorStop(0, '#fff7ed');
+        cardGrad.addColorStop(1, '#fbdcc4');
+        ctx.fillStyle = cardGrad;
+        ctx.fillRect(x, y, w, h);
+
+        const r = Math.min(w, h) * 0.14;
+        const avGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+        avGrad.addColorStop(0, '#d95326');
+        avGrad.addColorStop(1, '#f59e0b');
+        ctx.fillStyle = avGrad;
+        ctx.beginPath();
+        ctx.arc(x + w / 2, y + h / 2 - 12, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 ${Math.round(r * 0.9)}px "Space Grotesk", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(nameText.charAt(0).toUpperCase(), x + w / 2, y + h / 2 - 12);
+    }
+
+    // Name pill
+    ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+    const textW = ctx.measureText(nameText).width;
+    drawRoundedRectPath(ctx, x + 18, y + h - 54, textW + 28, 36, 18);
+    ctx.fillStyle = 'rgba(42, 29, 21, 0.78)';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(nameText, x + 32, y + h - 36);
+
+    ctx.restore();
+
+    // Tile border / speaking glow
+    ctx.save();
+    drawRoundedRectPath(ctx, x, y, w, h, 26);
+    ctx.lineWidth = isSpeaking ? 5 : 2;
+    ctx.strokeStyle = isSpeaking ? '#f59e0b' : 'rgba(255, 255, 255, 0.8)';
+    ctx.stroke();
+    ctx.restore();
+}
+
+function renderMeetingCompositeFrame(ctx, W, H) {
+    // Warm studio backdrop matching live UI
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#fffaf3');
+    bg.addColorStop(0.5, '#fdebd6');
+    bg.addColorStop(1, '#f8dcc7');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const mainWrapper = document.querySelector('#main-stage .video-wrapper');
+    const sideWrappers = Array.from(document.querySelectorAll('#participants-list .video-wrapper'));
+
+    const pad = 34;
+    const topOffset = 82;
+    const availH = H - topOffset - pad;
+
+    if (sideWrappers.length === 0) {
+        if (mainWrapper) {
+            drawParticipantTileOnCanvas(ctx, mainWrapper, pad, topOffset, W - pad * 2, availH);
+        }
+    } else {
+        const sideW = 340;
+        const mainW = W - pad * 3 - sideW;
+        if (mainWrapper) {
+            drawParticipantTileOnCanvas(ctx, mainWrapper, pad, topOffset, mainW, availH);
+        }
+        const maxTiles = Math.min(4, sideWrappers.length);
+        const gap = 16;
+        const tileH = (availH - gap * (maxTiles - 1)) / maxTiles;
+        for (let i = 0; i < maxTiles; i++) {
+            drawParticipantTileOnCanvas(
+                ctx,
+                sideWrappers[i],
+                pad * 2 + mainW,
+                topOffset + i * (tileH + gap),
+                sideW,
+                tileH
+            );
+        }
+    }
+
+    // Live translated subtitle bar
+    const subContainer = document.querySelector('.glass-subtitle');
+    const subText = document.getElementById('subtitle-text')?.innerText || '';
+    if (subContainer && subContainer.classList.contains('visible') && subText) {
+        ctx.save();
+        ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
+        const maxSubW = Math.min(W - 140, Math.max(420, ctx.measureText(subText).width + 72));
+        const subX = (W - maxSubW) / 2;
+        const subY = H - 104;
+        drawRoundedRectPath(ctx, subX, subY, maxSubW, 58, 20);
+        ctx.fillStyle = 'rgba(42, 29, 21, 0.86)';
+        ctx.fill();
+        ctx.fillStyle = '#fffaf3';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(subText.slice(0, 95), W / 2, subY + 29);
+        ctx.restore();
+    }
+
+    // Top Header Bar Watermark + REC Timer
+    const sec = Math.floor((Date.now() - recStartTime) / 1000);
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    const headerText = `Vingo AI  •  Room ${roomId}  •  ● REC ${mm}:${ss}`;
+
+    ctx.save();
+    ctx.font = '700 22px "Space Grotesk", sans-serif';
+    const hw = ctx.measureText(headerText).width + 44;
+    drawRoundedRectPath(ctx, pad, 20, hw, 44, 22);
+    ctx.fillStyle = 'rgba(42, 29, 21, 0.82)';
+    ctx.fill();
+    ctx.fillStyle = '#fffaf3';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(headerText, pad + 22, 42);
+    ctx.restore();
 }
